@@ -10,27 +10,25 @@ def main():
         pass
 
         # Take user input.
-        command = input()
+        cmd = input()
 
         # Eval
-        if command == 'exit':
+        if cmd == 'exit':
             break
-        if "echo" in command:
-            print(f"{command[5:]}")
-        if "type" in command:
-            type_command(command)
+        if "echo" in cmd:
+            print(f"{cmd[5:]}")
+        if "type" in cmd:
+            type_command(cmd)
         else:
-            print(f"{command}: command not found")
+            print(f"{cmd}: command not found")
 
-def type_command(command):
-    # $ type echo
+def type_command(cmd):
 
     builtin_cmd = ["type", "echo", "exit"]
-    command = command.split(" ")[1]#command[5:]
-    if builtin_cmd in command:
-        print(f"{command} is a shell builtin")
-    else:
-        print(f"{command}: command not found")
+    cmd = cmd.split(" ")[1]
+    print(f"{cmd} is a shell builtin" if cmd in builtin_cmd else f"{cmd}: not found")
+
+
 
 if __name__ == "__main__":
     main()

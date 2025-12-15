@@ -15,9 +15,9 @@ def main():
         # Eval
         if cmd == 'exit':
             break
-        if "echo" in cmd:
+        elif cmd.startswith("echo "):
             print(f"{cmd[5:]}")
-        if "type" in cmd:
+        elif cmd.startswith("type "):
             type_command(cmd)
         else:
             print(f"{cmd}: command not found")

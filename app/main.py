@@ -16,7 +16,7 @@ def main():
         if command == 'exit':
             break
         if "echo" in command:
-            print(f"{command[4:]}")
+            print(f"{command[5:]}")
         else:
             print(f"{command}: command not found")
 

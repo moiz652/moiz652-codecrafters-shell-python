@@ -11,10 +11,12 @@ def main():
 
         # Take user input.
         command = input()
-        
+
         # Eval
         if command == 'exit':
             break
+        if "echo" in command:
+            print(f"{command[4:]}")
         else:
             print(f"{command}: command not found")
 

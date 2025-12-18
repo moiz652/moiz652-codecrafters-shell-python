@@ -28,15 +28,17 @@ def type_command(cmd):
     builtin_cmd = ["type", "echo", "exit"]
     cmd = cmd.split(" ")[1]
     if cmd in builtin_cmd:
-        print(f"{cmd} is a shell builtin")# if cmd in builtin_cmd else f"{cmd}: not found")
+        print(f"{cmd} is a shell builtin")
+        return
 
     else:
-        path_env = os.environ.get("PATH")
+        path_env = os.environ.get("PATH","")
         paths = path_env.split(os.pathsep)
         for directory in paths:
             p = os.path.join(directory, cmd)
             if os.path.exists(p) and os.access(p, os.X_OK):
                 print(f"{cmd} is {p}")
+                return
 
         print(f"{cmd}: not found")
 

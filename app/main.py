@@ -33,7 +33,7 @@ def main():
 
 def type_command(cmd):
 
-    builtin_cmd = ["type", "echo", "exit"]
+    builtin_cmd = ["type", "echo", "exit", "pwd"]
     cmd = cmd.split(" ")[1]
     if cmd in builtin_cmd:
         print(f"{cmd} is a shell builtin")

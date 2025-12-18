@@ -23,6 +23,12 @@ def main():
             print(f"{cmd[5:]}")
         elif cmd.startswith("type "):
             type_command(cmd)
+        elif cmd.startswith("cd "):
+            cmd = cmd[3:].strip()
+            if os.path.exists(cmd):
+                os.chdir(cmd)
+            else:
+                print(f"cd: {cmd}: No such file or directory")
 
         else:
             try:
@@ -33,7 +39,7 @@ def main():
 
 def type_command(cmd):
 
-    builtin_cmd = ["type", "echo", "exit", "pwd"]
+    builtin_cmd = ["type", "echo", "exit", "pwd", "cd"]
     cmd = cmd.split(" ")[1]
     if cmd in builtin_cmd:
         print(f"{cmd} is a shell builtin")

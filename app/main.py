@@ -17,6 +17,8 @@ def main():
         # Eval
         if cmd == 'exit':
             break
+        elif cmd == 'pwd':
+            print(os.getcwd())
         elif cmd.startswith("echo "):
             print(f"{cmd[5:]}")
         elif cmd.startswith("type "):

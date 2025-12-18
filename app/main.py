@@ -1,5 +1,6 @@
 import sys
 import os
+import subprocess
 
 
 def main():
@@ -20,8 +21,13 @@ def main():
             print(f"{cmd[5:]}")
         elif cmd.startswith("type "):
             type_command(cmd)
+
         else:
-            print(f"{cmd}: command not found")
+            try:
+                cmd_args = cmd.split(" ")
+                subprocess.run(cmd_args)
+            except FileNotFoundError:
+                print(f"{cmd_args[0]}: command not found")
 
 def type_command(cmd):
 
@@ -34,11 +40,16 @@ def type_command(cmd):
     else:
         path_env = os.environ.get("PATH","")
         paths = path_env.split(os.pathsep)
+
+        # to make sure it run on both linux and windows
+        extensions = ["", ".exe"]
+
         for directory in paths:
-            p = os.path.join(directory, cmd)
-            if os.path.exists(p) and os.access(p, os.X_OK):
-                print(f"{cmd} is {p}")
-                return
+            for ext in extensions:
+                p = os.path.join(directory, cmd + ext)
+                if os.path.exists(p) and os.access(p, os.X_OK):
+                    print(f"{cmd} is {p}")
+                    return
 
         print(f"{cmd}: not found")
 

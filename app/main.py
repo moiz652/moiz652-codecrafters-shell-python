@@ -24,11 +24,12 @@ def main():
         elif cmd.startswith("type "):
             type_command(cmd)
         elif cmd.startswith("cd "):
-            cmd = cmd[3:].strip()
-            if os.path.exists(cmd):
-                os.chdir(cmd)
+            path = cmd[3:].strip()
+            path = os.path.expanduser(path)
+            if os.path.exists(path):
+                os.chdir(path)
             else:
-                print(f"cd: {cmd}: No such file or directory")
+                print(f"cd: {path}: No such file or directory")
 
         else:
             try:

@@ -11,7 +11,7 @@ def main():
     while True:
         # TODO: Uncomment the code below to pass the first stage
         sys.stdout.write("$ ")
-        pass
+        sys.stdout.flush()
 
         # Take user input.
         try:
@@ -69,39 +69,58 @@ def parse_input(cmd):
     backslash = False
 
     for chr in cmd:
+
         if backslash:
+            backslash = False  # Reset the flag
+            if in_double:
+                # Inside double quotes, we are PICKY.
+                # Check: Is char on special list?
+                if chr in ['\\', '"']:
+                    buffer += chr
+                    # Special. Remove the \ and keep the char!
+
+                else:
+                    buffer += '\\' + chr
+                    # Not special. Keep the \ and the char!
+
+            else:
+                # Outside quotes, we are NOT picky.
+                # discard the \, keep the char.
+                buffer += chr
+
+            continue # Skip to the next loop
+
+        # Check if char single quote and outside double quote?
+        if chr == "'" and not in_double:
+            in_single = not in_single
+            continue                    # skip the quote
+
+        # if we are in single quotes, we add everything including " and \
+        if in_single:
             buffer += chr
-            backslash = False
             continue
 
-        if chr == "\\" and not in_single and not in_double:
+
+        # if not in single quotes, check double quotes
+        if chr == '"':
+            in_double = not in_double
+            continue    # skip adding the quote itself
+
+        # Detect New Backslash
+        # we are outside both quotes, if we are here
+        # and \ triggers the "wait for next char" mode.
+        if chr == '\\':
             backslash = True
             continue
 
-        # Handle both single and double quotes
-        if chr == "'":
-            if in_double:
-                buffer += chr
-                continue
-            in_single = not in_single
-            continue
-
-        if chr == '"':
-            if in_single:
-                buffer += chr
-                continue
-            in_double = not in_double
-            continue
-
-        # If space And we are NOT inside quotes, split the word
-        if chr == " " and in_single == False and in_double == False:
+        if chr == " " and not in_double:
             if buffer:
                 args.append(buffer)
                 buffer = ""
-        else:
-            buffer += chr
+            continue
 
-    # Append the last word if it exists
+        buffer += chr
+
     if buffer:
         args.append(buffer)
 

@@ -20,43 +20,11 @@ def main():
             break
 
 
-        args = []
-        buffer = ""
-        in_single = False
-        in_double = False
-
-        for chr in cmd:
-            # Handle both single and double quotes
-            if chr == "'":
-                if in_double:
-                    buffer += chr
-                    continue
-                in_single = not in_single
-                continue
-
-            if chr == '"':
-                if in_single:
-                    buffer += chr
-                    continue
-                in_double = not in_double
-                continue
-
-            # If space And we are NOT inside quotes, split the word
-            if chr == " " and in_single == False and in_double == False:
-                if buffer:
-                    args.append(buffer)
-                    buffer = ""
-            else:
-                buffer += chr
-
-        # Append the last word if it exists
-        if buffer:
-            args.append(buffer)
+        args = parse_input(cmd)
 
         # skip empty inputs
         if not args:
             continue
-
 
         # Eval
         cmd = args[0]
@@ -92,6 +60,54 @@ def main():
             except FileNotFoundError:
                 print(f"{cmd}: command not found")
 
+
+def parse_input(cmd):
+    args = []
+    buffer = ""
+    in_single = False
+    in_double = False
+    backslash = False
+
+    for chr in cmd:
+        if backslash:
+            buffer += chr
+            backslash = False
+            continue
+
+        if chr == "\\" and not in_single and not in_double:
+            backslash = True
+            continue
+
+        # Handle both single and double quotes
+        if chr == "'":
+            if in_double:
+                buffer += chr
+                continue
+            in_single = not in_single
+            continue
+
+        if chr == '"':
+            if in_single:
+                buffer += chr
+                continue
+            in_double = not in_double
+            continue
+
+        # If space And we are NOT inside quotes, split the word
+        if chr == " " and in_single == False and in_double == False:
+            if buffer:
+                args.append(buffer)
+                buffer = ""
+        else:
+            buffer += chr
+
+    # Append the last word if it exists
+    if buffer:
+        args.append(buffer)
+
+    return args
+
+
 def type_command(target):
 
     if target in builtin_cmd:
@@ -112,7 +128,6 @@ def type_command(target):
                 return
 
     print(f"{target}: not found")
-
 
 
 if __name__ == "__main__":

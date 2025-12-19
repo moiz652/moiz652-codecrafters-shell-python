@@ -12,10 +12,7 @@ def main():
         pass
 
         # Take user input.
-        try:
-            cmd = input()
-        except EOFError:
-            break
+        cmd = input()
 
         args = []
         buffer = ""
@@ -58,7 +55,7 @@ def main():
 
         elif cmd == "type":
             if len(args) > 1:
-                type_command(args[0])
+                type_command(args[1])
             else:
                 print("type: is missing argument")
 

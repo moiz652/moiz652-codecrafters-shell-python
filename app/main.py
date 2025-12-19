@@ -12,55 +12,94 @@ def main():
         pass
 
         # Take user input.
-        cmd = input()
+        try:
+            cmd = input()
+        except EOFError:
+            break
+
+        args = []
+        buffer = ""
+        flag = False
+
+        for chr in cmd:
+            # Handle both single and double quotes
+            if chr == "'" or chr == '"':
+                flag = not flag
+                continue
+
+            # If space And we are NOT inside quotes, split the word
+            if chr == " " and flag == False:
+                if buffer:
+                    args.append(buffer)
+                    buffer = ""
+            else:
+                buffer += chr
+
+        # Append the last word if it exists
+        if buffer:
+            args.append(buffer)
+
+        # skip empty inputs
+        if not args:
+            continue
+
 
         # Eval
+        cmd = args[0]
+
         if cmd == 'exit':
             break
+
         elif cmd == 'pwd':
             print(os.getcwd())
-        elif cmd.startswith("echo "):
-            print(f"{cmd[5:]}")
-        elif cmd.startswith("type "):
-            type_command(cmd)
-        elif cmd.startswith("cd "):
-            path = cmd[3:].strip()
-            path = os.path.expanduser(path)
-            if os.path.exists(path):
-                os.chdir(path)
+
+        elif cmd == "echo":
+            print(" ".join(args[1:]))
+
+        elif cmd == "type":
+            if len(args) > 1:
+                type_command(args[0])
             else:
-                print(f"cd: {path}: No such file or directory")
+                print("type: is missing argument")
+
+        elif cmd == "cd":
+            if len(args) > 1:
+                path = args[1]
+                path = os.path.expanduser(path)
+                if os.path.exists(path):
+                    os.chdir(path)
+                else:
+                    print(f"cd: {path}: No such file or directory")
 
         else:
             try:
-                cmd_args = cmd.split(" ")
-                subprocess.run(cmd_args)
-            except FileNotFoundError:
-                print(f"{cmd_args[0]}: command not found")
 
-def type_command(cmd):
+                subprocess.run(args)
+            except FileNotFoundError:
+                print(f"{cmd}: command not found")
+
+def type_command(target):
 
     builtin_cmd = ["type", "echo", "exit", "pwd", "cd"]
-    cmd = cmd.split(" ")[1]
-    if cmd in builtin_cmd:
-        print(f"{cmd} is a shell builtin")
+
+    if target in builtin_cmd:
+        print(f"{target} is a shell builtin")
         return
 
-    else:
-        path_env = os.environ.get("PATH","")
-        paths = path_env.split(os.pathsep)
+    path_env = os.environ.get("PATH","")
+    paths = path_env.split(os.pathsep)
 
-        # to make sure it run on both linux and windows
-        extensions = ["", ".exe"]
+    # to make sure it run on both linux and windows
+    extensions = ["", ".exe"]
 
-        for directory in paths:
-            for ext in extensions:
-                p = os.path.join(directory, cmd + ext)
-                if os.path.exists(p) and os.access(p, os.X_OK):
-                    print(f"{cmd} is {p}")
-                    return
+    for directory in paths:
+        for ext in extensions:
+            full_path = os.path.join(directory, target + ext)
+            if os.path.exists(full_path) and os.access(full_path, os.X_OK):
+                print(f"{target} is {full_path}")
+                return
 
-        print(f"{cmd}: not found")
+    print(f"{target}: not found")
 
 
 

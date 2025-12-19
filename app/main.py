@@ -2,6 +2,8 @@ import sys
 import os
 import subprocess
 
+builtin_cmd = ["type", "echo", "exit", "pwd", "cd"]
+
 
 def main():
     # REPL
@@ -12,20 +14,35 @@ def main():
         pass
 
         # Take user input.
-        cmd = input()
+        try:
+            cmd = input()
+        except EOFError:
+            break
+
 
         args = []
         buffer = ""
-        flag = False
+        in_single = False
+        in_double = False
 
         for chr in cmd:
             # Handle both single and double quotes
-            if chr == "'" or chr == '"':
-                flag = not flag
+            if chr == "'":
+                if in_double:
+                    buffer += chr
+                    continue
+                in_single = not in_single
+                continue
+
+            if chr == '"':
+                if in_single:
+                    buffer += chr
+                    continue
+                in_double = not in_double
                 continue
 
             # If space And we are NOT inside quotes, split the word
-            if chr == " " and flag == False:
+            if chr == " " and in_single == False and in_double == False:
                 if buffer:
                     args.append(buffer)
                     buffer = ""
@@ -76,8 +93,6 @@ def main():
                 print(f"{cmd}: command not found")
 
 def type_command(target):
-
-    builtin_cmd = ["type", "echo", "exit", "pwd", "cd"]
 
     if target in builtin_cmd:
         print(f"{target} is a shell builtin")

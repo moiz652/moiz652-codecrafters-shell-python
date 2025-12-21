@@ -28,26 +28,38 @@ def main():
 
         # Redirect stdout
         output_file = None
+        error_file = None
         orig_stdout = sys.stdout
+        orig_stderr = sys.stderr
 
         for arg in args:
-            if arg in [">", "1>"]:
+            if arg in [">", "1>", "2>"]:
                 filename = args[args.index(arg) + 1]
                 args = args[:args.index(arg)]
-                output_file = open(filename, "w")
-                break
+
+                if arg == ">" or arg == "1>":
+                    output_file = open(filename, "w")
+                    break
+                elif arg == "2>":
+                    error_file = open(filename, "w")
+                    break
 
         try:
             if output_file:
                 sys.stdout = output_file
+            elif error_file:
+                sys.stderr = error_file
 
             execute_command(args)
 
         finally:
 
             sys.stdout = orig_stdout
+            sys.stderr = orig_stderr
             if output_file:
                 output_file.close()
+            if error_file:
+                error_file.close()
 
 
 def execute_command(args):
@@ -81,7 +93,7 @@ def execute_command(args):
     else:
         try:
 
-            subprocess.run(args, stdout=sys.stdout)
+            subprocess.run(args, stdout=sys.stdout, stderr=sys.stderr)
         except FileNotFoundError:
             print(f"{cmd}: command not found")
 

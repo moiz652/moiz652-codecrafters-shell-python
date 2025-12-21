@@ -8,12 +8,41 @@ BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd"]
 
 def complete(text, state):
 
-    matches = [cmd + " " for cmd in BUILTIN_CMDS if cmd.startswith(text)]
+    builtins  = [cmd + " " for cmd in BUILTIN_CMDS if cmd.startswith(text)]
+
+    executables = get_path_executables(text)
+
+    all_matches = sorted(list(set(builtins + executables)))
 
     try:
-        return matches[state]
+        return all_matches[state]
     except IndexError:
         return None
+
+def get_path_executables(prefix):
+
+    path_env = os.environ.get("PATH", "")
+    paths = path_env.split(os.pathsep) # This creates a LIST of strings (e.g. ['/bin', '/usr/bin'])
+    matches = []
+
+    for folder in paths: # Iterate over folders in the path folders list
+        if os.path.exists(folder):  # filter out bad folders
+            try:
+                # Iterate over filenames in the folder/directory
+                for file in os.listdir(folder):
+                    # Filter the files that start with user input
+                    if file.startswith(prefix):
+
+                        full_file_path = os.path.join(folder, file) # Create a full path of the file
+
+                        # Check if it's a valid executable file
+                        if os.path.isfile(full_file_path) and os.access(full_file_path, os.X_OK):
+                            matches.append(file + " ") # add the file to the list
+
+            except OSError:
+                continue
+
+    return matches
 
 
 # --- Main Entry Point ---

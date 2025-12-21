@@ -1,60 +1,49 @@
 import sys
 import os
 import subprocess
+import readline
 
-builtin_cmd = ["type", "echo", "exit", "pwd", "cd"]
+# --- Constants ---
+BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd"]
+
+def complete(text, state):
+
+    matches = [cmd + " " for cmd in BUILTIN_CMDS if cmd.startswith(text)]
+
+    try:
+        return matches[state]
+    except IndexError:
+        return None
 
 
+# --- Main Entry Point ---
 def main():
-    # REPL
-    # run prompt indefinitely
+
+    readline.set_completer(complete)
+    readline.parse_and_bind("tab: complete")
+
     while True:
-        # TODO: Uncomment the code below to pass the first stage
         sys.stdout.write("$ ")
         sys.stdout.flush()
 
-        # Take user input.
         try:
             cmd = input()
         except EOFError:
             break
 
+        # 1. Parse Input
+        tokens = parse_input(cmd)
 
-        args = parse_input(cmd)
-
-        # skip empty inputs
-        if not args:
+        if not tokens:
             continue
 
-        # Redirect stdout
-        output_file = None
-        error_file = None
+        # 2. Handle Redirections
+        # We separate the "plumbing" (opening files) from the "command"
+        command_tokens, output_file, error_file = parse_redirections(tokens)
+
+        # 3. Execution Context
         orig_stdout = sys.stdout
         orig_stderr = sys.stderr
-
-
-
-        for arg in args:
-            if arg in [">", "1>", ">>", "1>>", "2>", "2>>"]:
-
-                filename = args[args.index(arg) + 1]
-
-                args = args[:args.index(arg)]
-
-                if arg in [">", "1>", ">>", "1>>"]:
-                    mode = 'w'
-                    if arg == ">>" or arg == "1>>":
-                        mode = 'a'
-
-                    output_file = open(filename, mode)
-                    break
-
-                elif arg in ["2>", "2>>"]:
-                    mode = 'w'
-                    if arg == "2>>":
-                        mode = 'a'
-                    error_file = open(filename, mode)
-                    break
 
         try:
             if output_file:
@@ -62,10 +51,10 @@ def main():
             if error_file:
                 sys.stderr = error_file
 
-            execute_command(args)
+            execute_command(command_tokens)
 
         finally:
-
+            # 4. Cleanup
             sys.stdout = orig_stdout
             sys.stderr = orig_stderr
 
@@ -75,43 +64,13 @@ def main():
                 error_file.close()
 
 
-def execute_command(args):
-
-    cmd = args[0]
-
-    if cmd == 'exit':
-        sys.exit(0)
-
-    elif cmd == 'pwd':
-        print(os.getcwd())
-
-    elif cmd == "echo":
-        print(" ".join(args[1:]))
-
-    elif cmd == "type":
-        if len(args) > 1:
-            type_command(args[1])
-        else:
-            print("type: is missing argument")
-
-    elif cmd == "cd":
-        if len(args) > 1:
-            path = args[1]
-            path = os.path.expanduser(path)
-            if os.path.exists(path):
-                os.chdir(path)
-            else:
-                print(f"cd: {path}: No such file or directory")
-
-    else:
-        try:
-
-            subprocess.run(args, stdout=sys.stdout, stderr=sys.stderr)
-        except FileNotFoundError:
-            print(f"{cmd}: command not found")
-
+# --- Parsing Helpers ---
 
 def parse_input(cmd):
+    """
+        Parses the input string into a list of arguments (tokens),
+        handling single quotes, double quotes, and backslashes.
+    """
     args = []
     buffer = ""
     in_single = False
@@ -119,7 +78,7 @@ def parse_input(cmd):
     backslash = False
 
     for chr in cmd:
-
+        # Priority 1: Handle Pending Backlash
         if backslash:
             backslash = False  # Reset the flag
             if in_double:
@@ -140,6 +99,7 @@ def parse_input(cmd):
 
             continue # Skip to the next loop
 
+        # Priority 2: Single Quotes
         # Check if char single quote and outside double quote?
         if chr == "'" and not in_double:
             in_single = not in_single
@@ -150,25 +110,27 @@ def parse_input(cmd):
             buffer += chr
             continue
 
-
+        # Priority 3: Double Quotes
         # if not in single quotes, check double quotes
         if chr == '"':
             in_double = not in_double
             continue    # skip adding the quote itself
 
-        # Detect New Backslash
+        # Priority 4: Detect New Backslash
         # we are outside both quotes, if we are here
         # and \ triggers the "wait for next char" mode.
         if chr == '\\':
             backslash = True
             continue
 
+        # Priority 5: Space Splitting
         if chr == " " and not in_double:
             if buffer:
                 args.append(buffer)
                 buffer = ""
             continue
 
+        # Priority 6: Regular Character
         buffer += chr
 
     if buffer:
@@ -177,16 +139,98 @@ def parse_input(cmd):
     return args
 
 
-def type_command(target):
+def parse_redirections(tokens):
+    """
+    Scans for redirection operators (>, >>, 2>, etc).
+    Returns:
+        - cleaned_tokens: The command list without redirection parts.
+        - output_file: An open file object for stdout (or None).
+        - error_file: An open file object for stderr (or None).
+    """
+    output_file = None
+    error_file = None
+    cleaned_tokens = tokens
 
-    if target in builtin_cmd:
+    # Scan for operators
+    for token in tokens:
+        if token in [">", "1>", ">>", "1>>", "2>", "2>>"]:
+
+            # The filename is strictly the next token
+            try:
+                op_index = tokens.index(token)
+                filename = tokens[op_index + 1]
+
+                # Remove the operator and filename from the command args
+                cleaned_tokens = tokens[:op_index]
+            except IndexError:
+                break
+
+            # Handle stdout (Write or Append)
+            if token in [">", "1>", ">>", "1>>"]:
+                mode = 'w'
+                if token in [">>", "1>>"]:
+                    mode = 'a'
+                output_file = open(filename, mode)
+                break
+
+                # Handle stderr (Write or Append)
+            elif token in ["2>", "2>>"]:
+                mode = 'w'
+                if token == "2>>":
+                    mode = 'a'
+                error_file = open(filename, mode)
+                break
+
+    return cleaned_tokens, output_file, error_file
+
+
+# --- Execution Helpers ---
+
+def execute_command(tokens):
+    """
+    Executes a clean list of tokens (builtins or external).
+    """
+    cmd = tokens[0]
+
+    if cmd == 'exit':
+        sys.exit(0)
+
+    elif cmd == 'pwd':
+        print(os.getcwd())
+
+    elif cmd == "echo":
+        print(" ".join(tokens[1:]))
+
+    elif cmd == "type":
+        if len(tokens) > 1:
+            type_command(tokens[1])
+        else:
+            print("type: is missing argument")
+
+    elif cmd == "cd":
+        if len(tokens) > 1:
+            path = tokens[1]
+            path = os.path.expanduser(path)
+            if os.path.exists(path):
+                os.chdir(path)
+            else:
+                print(f"cd: {path}: No such file or directory")
+
+    else:
+        try:
+            subprocess.run(tokens, stdout=sys.stdout, stderr=sys.stderr)
+
+        except FileNotFoundError:
+            print(f"{cmd}: command not found")
+
+
+def type_command(target):
+    if target in BUILTIN_CMDS:
         print(f"{target} is a shell builtin")
         return
 
-    path_env = os.environ.get("PATH","")
+    path_env = os.environ.get("PATH", "")
     paths = path_env.split(os.pathsep)
-
-    # to make sure it run on both linux and windows
     extensions = ["", ".exe"]
 
     for directory in paths:

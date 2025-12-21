@@ -32,22 +32,34 @@ def main():
         orig_stdout = sys.stdout
         orig_stderr = sys.stderr
 
+
+
         for arg in args:
-            if arg in [">", "1>", "2>"]:
+            if arg in [">", "1>", ">>", "1>>", "2>", "2>>"]:
+
                 filename = args[args.index(arg) + 1]
+
                 args = args[:args.index(arg)]
 
-                if arg == ">" or arg == "1>":
-                    output_file = open(filename, "w")
+                if arg in [">", "1>", ">>", "1>>"]:
+                    mode = 'w'
+                    if arg == ">>" or arg == "1>>":
+                        mode = 'a'
+
+                    output_file = open(filename, mode)
                     break
-                elif arg == "2>":
-                    error_file = open(filename, "w")
+
+                elif arg in ["2>", "2>>"]:
+                    mode = 'w'
+                    if arg == "2>>":
+                        mode = 'a'
+                    error_file = open(filename, mode)
                     break
 
         try:
             if output_file:
                 sys.stdout = output_file
-            elif error_file:
+            if error_file:
                 sys.stderr = error_file
 
             execute_command(args)
@@ -56,6 +68,7 @@ def main():
 
             sys.stdout = orig_stdout
             sys.stderr = orig_stderr
+
             if output_file:
                 output_file.close()
             if error_file:

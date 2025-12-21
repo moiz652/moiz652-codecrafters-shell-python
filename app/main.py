@@ -48,7 +48,6 @@ def main():
             sys.stdout = orig_stdout
             if output_file:
                 output_file.close()
-        # Eval
 
 
 def execute_command(args):
@@ -82,7 +81,7 @@ def execute_command(args):
     else:
         try:
 
-            subprocess.run(args)
+            subprocess.run(args, stdout=sys.stdout)
         except FileNotFoundError:
             print(f"{cmd}: command not found")
 

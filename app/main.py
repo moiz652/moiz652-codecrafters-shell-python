@@ -26,39 +26,65 @@ def main():
         if not args:
             continue
 
+        # Redirect stdout
+        output_file = None
+        orig_stdout = sys.stdout
+
+        for arg in args:
+            if arg in [">", "1>"]:
+                filename = args[args.index(arg) + 1]
+                args = args[:args.index(arg)]
+                output_file = open(filename, "w")
+                break
+
+        try:
+            if output_file:
+                sys.stdout = output_file
+
+            execute_command(args)
+
+        finally:
+
+            sys.stdout = orig_stdout
+            if output_file:
+                output_file.close()
         # Eval
-        cmd = args[0]
 
-        if cmd == 'exit':
-            break
 
-        elif cmd == 'pwd':
-            print(os.getcwd())
+def execute_command(args):
 
-        elif cmd == "echo":
-            print(" ".join(args[1:]))
+    cmd = args[0]
 
-        elif cmd == "type":
-            if len(args) > 1:
-                type_command(args[1])
-            else:
-                print("type: is missing argument")
+    if cmd == 'exit':
+        sys.exit(0)
 
-        elif cmd == "cd":
-            if len(args) > 1:
-                path = args[1]
-                path = os.path.expanduser(path)
-                if os.path.exists(path):
-                    os.chdir(path)
-                else:
-                    print(f"cd: {path}: No such file or directory")
+    elif cmd == 'pwd':
+        print(os.getcwd())
 
+    elif cmd == "echo":
+        print(" ".join(args[1:]))
+
+    elif cmd == "type":
+        if len(args) > 1:
+            type_command(args[1])
         else:
-            try:
+            print("type: is missing argument")
 
-                subprocess.run(args)
-            except FileNotFoundError:
-                print(f"{cmd}: command not found")
+    elif cmd == "cd":
+        if len(args) > 1:
+            path = args[1]
+            path = os.path.expanduser(path)
+            if os.path.exists(path):
+                os.chdir(path)
+            else:
+                print(f"cd: {path}: No such file or directory")
+
+    else:
+        try:
+
+            subprocess.run(args)
+        except FileNotFoundError:
+            print(f"{cmd}: command not found")
 
 
 def parse_input(cmd):

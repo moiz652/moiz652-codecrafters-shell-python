@@ -55,8 +55,8 @@ def complete(text, state):
             print("  ".join(last_tab_matches))
 
             # Reprint prompt and current line so user can keep typing
-            #sys.stdout.write(f"$ {line}")
-            #sys.stdout.flush()
+            sys.stdout.write(f"$ {line}")
+            sys.stdout.flush()
 
             # Return longest common prefix
             return get_longest_common_prefix(last_tab_matches)

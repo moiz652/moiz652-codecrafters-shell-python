@@ -6,21 +6,68 @@ import readline
 # --- Constants ---
 BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd"]
 
+
+# --- Autocomplete Helpers ---
+
+last_tab_text = ""
+last_tab_matches = []
+last_tab_count = 0
+
+
 def complete(text, state):
+    global last_tab_text, last_tab_matches, last_tab_count
 
-    builtins  = [cmd + " " for cmd in BUILTIN_CMDS if cmd.startswith(text)]
-
-    executables = get_path_executables(text)
-
-    all_matches = sorted(list(set(builtins + executables)))
-
-    try:
-        return all_matches[state]
-    except IndexError:
+    #1. Don't autocomplete arguments (Keep your shell clean)
+    line = readline.get_line_buffer()
+    if " " in line.lstrip():
         return None
 
-def get_path_executables(prefix):
+    if text != last_tab_text:
+        last_tab_text = text
+        last_tab_matches = get_path_executables(text)
+        last_tab_count = 0
 
+    if not last_tab_matches:
+        return None
+
+    if len(last_tab_matches) == 1:
+        if state == 0:
+            return last_tab_matches[0] + " "
+        return None
+
+
+    if state == 0:
+        if last_tab_count == 0:
+            # Press ring bell and preserve the text
+            last_tab_count += 1
+            sys.stdout.write("\a")
+            sys.stdout.flush()
+            return text
+        else:
+            # Show the list
+            print()
+            print("  ".join(last_tab_matches))
+
+            # Reprint prompt and current line so user can keep typing
+            sys.stdout.write(f"$ {line}")
+            sys.stdout.flush()
+
+            # Return longest common prefix
+            return get_longest_common_prefix(last_tab_matches)
+
+    return None
+
+
+
+def get_path_executables(text):
+    matches = []
+
+    # 1. Builtins
+    for cmd in BUILTIN_CMDS:
+        if cmd.startswith(text):
+            matches.append(cmd)
+
+    # 2. Files in PATH
     path_env = os.environ.get("PATH", "")
     paths = path_env.split(os.pathsep) # This creates a LIST of strings (e.g. ['/bin', '/usr/bin'])
     matches = []
@@ -31,25 +78,41 @@ def get_path_executables(prefix):
                 # Iterate over filenames in the folder/directory
                 for file in os.listdir(folder):
                     # Filter the files that start with user input
-                    if file.startswith(prefix):
-
+                    if file.startswith(text):
                         full_file_path = os.path.join(folder, file) # Create a full path of the file
-
                         # Check if it's a valid executable file
                         if os.path.isfile(full_file_path) and os.access(full_file_path, os.X_OK):
-                            matches.append(file + " ") # add the file to the list
+                            if file not in matches:
+                                matches.append(file) # add the file to the list
 
             except OSError:
                 continue
 
-    return matches
+    return sorted(list(set(matches)))
+
+
+def get_longest_common_prefix(strings):
+    """Helper to find the shared starting characters of a list of strings."""
+    if not strings:
+        return ""
+    prefix = strings[0]
+    for string in strings[1:]:
+        while not string.startswith(prefix):
+            prefix = prefix[:-1]
+            if not prefix:
+                return ""
+    return prefix
+
+def setup_readline():
+
+    readline.set_completer(complete)
+    readline.parse_and_bind("tab: complete")
+    readline.set_completer_delims(" \t\n")
 
 
 # --- Main Entry Point ---
 def main():
-
-    readline.set_completer(complete)
-    readline.parse_and_bind("tab: complete")
+    setup_readline()
 
     while True:
         sys.stdout.write("$ ")
@@ -59,6 +122,9 @@ def main():
             cmd = input()
         except EOFError:
             break
+        except KeyboardInterrupt:
+            print()
+            continue
 
         # 1. Parse Input
         tokens = parse_input(cmd)

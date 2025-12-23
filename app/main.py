@@ -6,7 +6,7 @@ import readline
 # --- Constants ---
 BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd", "history"]
 history = []
-
+history_write_count = 0
 
 def handle_history(tokens):
     count = len(history)
@@ -17,16 +17,12 @@ def handle_history(tokens):
             if len(tokens) < 3:
                 print("history: missing argument for -r")
                 return
+            load_history_from_file(tokens[2])
+            return
 
-            file_path = tokens[2]
-            try:
-                with open(file_path, "r") as f:
-                    for line in f:
-                        clean_line = line.rstrip()
-                        history.append(clean_line)
-            except FileNotFoundError:
-                print(f"history: {file_path}: No such file or directory")
-
+        elif tokens[1] in ['-w', '-a']:
+            append = False if tokens[1] == '-w' else True
+            save_history_to_file(tokens[2], append)
             return
 
         # If we are here, it wasn't -r, so it must be a number
@@ -41,6 +37,38 @@ def handle_history(tokens):
     for i, command in enumerate(history[-count:], start=start_index):
         print(f"    {i}  {command}")
 
+def load_history_from_file(file_path):
+    """Reads a file and appends its content to the global history list."""
+    if not os.path.exists(file_path):
+        print("history: no such file or directory")
+
+    try:
+        with open(file_path, "r") as f:
+            for line in f:
+                history.append(line.rstrip())
+    except FileNotFoundError:
+        pass
+
+def save_history_to_file(file_path, append=False):
+    global history_write_count
+    mode = 'a' if append else 'w'
+
+    try:
+        with open(file_path, mode) as f:
+            if append:
+                new_commands = history[history_write_count:]
+                for cmd in new_commands:
+                    f.write(f"{cmd}\n")
+                history_write_count += len(new_commands)
+
+            else:
+                for cmd in history:
+                    f.write(f"{cmd}\n")
+
+                history_write_count += len(history)
+
+    except Exception as e:
+        print(f"Error writing history to {file_path}: {e}")
 
 # --- Autocomplete Helpers ---
 

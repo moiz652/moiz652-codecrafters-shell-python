@@ -13,7 +13,6 @@ last_tab_text = ""
 last_tab_matches = []
 last_tab_count = 0
 
-
 def complete(text, state):
     global last_tab_text, last_tab_matches, last_tab_count
 
@@ -65,7 +64,6 @@ def complete(text, state):
     return None
 
 
-
 def get_path_executables(text):
     matches = []
 
@@ -109,6 +107,7 @@ def get_longest_common_prefix(strings):
                 return ""
     return prefix
 
+
 def setup_readline():
 
     readline.set_completer(complete)
@@ -134,6 +133,10 @@ def main():
 
         # 1. Parse Input
         tokens = parse_input(cmd)
+
+        if "|" in tokens:
+            parse_pipeline(tokens)
+            continue
 
         if not tokens:
             continue
@@ -239,6 +242,48 @@ def parse_input(cmd):
 
     return args
 
+
+def parse_pipeline(tokens):
+
+    # Token Splitting
+    try:
+        index = tokens.index("|")
+    except ValueError:
+        return
+
+    cmd1_tokens = tokens[:index]
+    cmd2_tokens = tokens[index+1:]
+
+    # Handle redirection for the Right command
+    cmd2_clean, cmd2_out, cmd2_err = parse_redirections(cmd2_tokens)
+
+    # Start Left Command (Producer)
+    try:
+        p1 = subprocess.Popen(cmd1_tokens, stdout=subprocess.PIPE)
+    except FileNotFoundError:
+        print(f"{cmd1_tokens[0]}: command not found")
+        return  # Stop here, don't try to run the second command
+
+    # Start Right Command (Consumer)
+    try:
+        # Input comes from p1. Output goes to file (if found) or default screen
+        p2 = subprocess.Popen(cmd2_clean, stdin=p1.stdout, stdout=cmd2_out, stderr=cmd2_err)
+    except FileNotFoundError:
+        print(f"{cmd2_clean[0]}: command not found")
+        # Even if p2 fails, p1 is still running! We must close it.
+        p1.stdout.close()
+        return
+
+    # Close the parent's copy of the pipe
+    # This is crucial so p2 sees EOF when p1 finishes
+    p1.stdout.close()
+
+    # Wait for finish
+    p2.communicate()
+
+    # Close the files if parse_redirections opened them
+    if cmd2_out: cmd2_out.close()
+    if cmd2_err: cmd2_err.close()
 
 def parse_redirections(tokens):
     """

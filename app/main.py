@@ -182,6 +182,10 @@ def setup_readline():
 def main():
     setup_readline()
 
+    history_path = os.environ.get("HISTFILE")
+    if history_path and os.path.exists(history_path):
+        load_history_from_file(history_path)
+
     while True:
         #sys.stdout.write("$ ")
         #sys.stdout.flush()

@@ -39,6 +39,9 @@ def handle_history(tokens):
 
 def load_history_from_file(file_path):
     """Reads a file and appends its content to the global history list."""
+
+    global history_write_count
+
     if not os.path.exists(file_path):
         print("history: no such file or directory")
 
@@ -48,6 +51,8 @@ def load_history_from_file(file_path):
                 history.append(line.rstrip())
     except FileNotFoundError:
         pass
+
+    history_write_count = len(history)
 
 def save_history_to_file(file_path, append=False):
     global history_write_count
@@ -59,16 +64,22 @@ def save_history_to_file(file_path, append=False):
                 new_commands = history[history_write_count:]
                 for cmd in new_commands:
                     f.write(f"{cmd}\n")
-                history_write_count += len(new_commands)
+                history_write_count = len(history)
 
             else:
                 for cmd in history:
                     f.write(f"{cmd}\n")
 
-                history_write_count += len(history)
+                history_write_count = len(history)
 
     except Exception as e:
         print(f"Error writing history to {file_path}: {e}")
+
+def persist_history():
+    """Checks for HISTFILE and appends new history commands to it."""
+    history_path = os.environ.get("HISTFILE")
+    if history_path:
+        save_history_to_file(history_path, append=True)
 
 # --- Autocomplete Helpers ---
 
@@ -196,6 +207,7 @@ def main():
             if cmd.strip() != "":
                 history.append(cmd)
         except EOFError:
+            persist_history()
             break
         except KeyboardInterrupt:
             print()
@@ -465,6 +477,7 @@ def execute_command(tokens):
     cmd = tokens[0]
 
     if cmd == 'exit':
+        persist_history()
         sys.exit(0)
 
     elif cmd == 'pwd':

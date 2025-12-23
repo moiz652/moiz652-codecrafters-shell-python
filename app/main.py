@@ -12,6 +12,24 @@ def handle_history(tokens):
     count = len(history)
 
     if len(tokens) > 1:
+        if tokens[1] == "-r":
+            # Check if path exists in tokens to avoid IndexError
+            if len(tokens) < 3:
+                print("history: missing argument for -r")
+                return
+
+            file_path = tokens[2]
+            try:
+                with open(file_path, "r") as f:
+                    for line in f:
+                        clean_line = line.rstrip()
+                        history.append(clean_line)
+            except FileNotFoundError:
+                print(f"history: {file_path}: No such file or directory")
+
+            return
+
+        # If we are here, it wasn't -r, so it must be a number
         try:
             count = int(tokens[1])
         except ValueError:

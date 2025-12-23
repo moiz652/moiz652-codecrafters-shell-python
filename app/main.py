@@ -4,7 +4,7 @@ import subprocess
 import readline
 
 # --- Constants ---
-BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd"]
+BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd", "history"]
 
 
 # --- Autocomplete Helpers ---

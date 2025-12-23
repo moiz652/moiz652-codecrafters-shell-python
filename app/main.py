@@ -265,9 +265,12 @@ def parse_pipeline(tokens):
         r, w = os.pipe()
         proc = run_pipeline_step(cmd_token, previous_read_fd, w)
         if proc: pipeline_processes.append(proc)
+
         os.close(w)
         if previous_read_fd is not None:
             os.close(previous_read_fd)
+
+        previous_read_fd = r
 
     # the last command
     last_token = commands[-1]

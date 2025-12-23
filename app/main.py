@@ -244,112 +244,98 @@ def parse_input(cmd):
 
 
 def parse_pipeline(tokens):
+    # split commands
+    commands = []
+    current_cmd = []
+    for token in tokens:
+        if token == "|":
+            commands.append(current_cmd)
+            current_cmd = []
+        else:
+            current_cmd.append(token)
+    commands.append(current_cmd)
 
-    # Token Splitting
-    try:
-        index = tokens.index("|")
-    except ValueError:
-        return
+    # the loop
+    previous_read_fd = None
+    pipeline_processes = []
 
-    cmd1_tokens = tokens[:index]
-    cmd2_tokens = tokens[index+1:]
+    for i in range(len(commands[:-1])):
+        cmd_token = commands[i]
 
-    # Handle redirection for the Right command
-    cmd2_clean, cmd2_out, cmd2_err = parse_redirections(cmd2_tokens)
+        r, w = os.pipe()
+        proc = run_pipeline_step(cmd_token, previous_read_fd, w)
+        if proc: pipeline_processes.append(proc)
+        os.close(w)
+        if previous_read_fd is not None:
+            os.close(previous_read_fd)
 
-    cmd1_is_builtins = cmd1_tokens[0] in BUILTIN_CMDS
-    cmd2_is_builtins = cmd2_clean[0] in BUILTIN_CMDS
+    # the last command
+    last_token = commands[-1]
+    last_proc = run_pipeline_step(last_token, previous_read_fd, None)
 
+    if previous_read_fd is not None:
+        os.close(previous_read_fd)
 
-    # --- Case 1: Builtin | External (e.g., echo "hi" | wc) ---
-    if cmd1_is_builtins:
-        # Create the pipe manually
-        read_fd, write_fd = os.pipe()
-
-        # Run the builtin, redirecting sys.stdout to the write-end of the pipe
-        with os.fdopen(write_fd, "w") as w:
-            saved_stdout = sys.stdout
-            sys.stdout = w
-            try:
-              execute_command(cmd1_tokens)
-            finally:
-                sys.stdout = saved_stdout
-
-        # Run Right command
-
-        try:
-            # Input comes from p1. Output goes to file (if found) or default screen
-            p2 = subprocess.Popen(cmd2_clean, stdin=read_fd, stdout=cmd2_out, stderr=cmd2_err)
-            os.close(read_fd)
-            p2.communicate()
-        except FileNotFoundError:
-            print(f"{cmd2_clean[0]}: command not found")
+    if last_proc:
+        last_proc.communicate()
 
 
-        if cmd2_out: cmd2_out.close()
-        if cmd2_err: cmd2_err.close()
+def run_pipeline_step(tokens, input_fd, output_fd):
+    # Parse redirections (standard logic)
+    cmd_clean, cmd_out, cmd_err = parse_redirections(tokens)
 
+    # Determine if Builtin
+    is_builtin = cmd_clean[0] in BUILTIN_CMDS
 
-    # --- Case 2: External | Builtin (e.g., ls | type) ---
-    elif cmd2_is_builtins:
-        # Start left Command(External), capturing its output so it doesn't leak ot screen
-        try:
-            p1 = subprocess.Popen(cmd1_tokens, stdout=subprocess.PIPE )
-        except FileNotFoundError:
-            print(f"{cmd1_tokens[0]}: command not found")
-            return
+    # Execution Logic
+    if is_builtin:
+        # If output_fd is provided, we must hijack sys.stdout
 
-        # Start right command(Builtin)
-
-        # We pass the redirect files if they exist (e.g. type ls > output.txt)
         saved_stdout = sys.stdout
         saved_stderr = sys.stderr
-        if cmd2_out: sys.stdout = cmd2_out
-        if cmd2_err: sys.stderr = cmd2_err
+
+        # Priority: Redirection File > Pipe > Screen
+        if cmd_out:
+            sys.stdout = cmd_out
+        elif output_fd is not None:
+            # We need to wrap the raw integer fd in a file object
+            sys.stdout = os.fdopen(os.dup(output_fd), "w")
+
+        if cmd_err: sys.stderr = cmd_err
 
         try:
-            execute_command(cmd2_clean)
+            execute_command(cmd_clean)
+        except Exception as e:
+            print(f"Error: {e}")
         finally:
+            # Restore everything
+            if sys.stdout != saved_stdout and sys.stdout is not cmd_out:
+                sys.stdout.close()  # Close the fdopen wrapper
             sys.stdout = saved_stdout
             sys.stderr = saved_stderr
-            if cmd2_out: cmd2_out.close()
-            if cmd2_err: cmd2_err.close()
 
-        # Cleanup left command
-        # Close the pip to signal p1 that we are done reading
-        p1.stdout.close()
-        p1.wait()
-
-    # --- Case 3: External | External (Existing Logic) ---
+            if cmd_out: cmd_out.close()
+            if cmd_err: cmd_err.close()
 
     else:
-        # Start Left Command (Producer)
+        # External Command logic
         try:
-            p1 = subprocess.Popen(cmd1_tokens, stdout=subprocess.PIPE)
+            p = subprocess.Popen(
+                cmd_clean,
+                stdin=input_fd,
+                stdout=output_fd if cmd_out is None else cmd_out,
+                stderr=cmd_err
+            )
+
+            if cmd_out: cmd_out.close()
+            if cmd_err: cmd_err.close()
+            # We generally return the process object so we can wait on it later if needed
+            return p
         except FileNotFoundError:
-            print(f"{cmd1_tokens[0]}: command not found")
-            return  # Stop here, don't try to run the second command
+            print(f"{cmd_clean[0]}: command not found")
+            return None
 
-        # Start Right Command (Consumer)
-        try:
-            # Input comes from p1. Output goes to file (if found) or default screen
-            p2 = subprocess.Popen(cmd2_clean, stdin=p1.stdout, stdout=cmd2_out, stderr=cmd2_err)
-        except FileNotFoundError:
-            print(f"{cmd2_clean[0]}: command not found")
-            # Even if p2 fails, p1 is still running! We must close it.
-            p1.stdout.close()
-            return
-
-        # Close the parent's copy of the pipe
-        # This is crucial so p2 sees EOF when p1 finishes
-        p1.stdout.close()
-
-        # Wait for finish
-        p2.communicate()
-
-        # Close the files if parse_redirections opened them
-        if cmd2_out: cmd2_out.close()
-        if cmd2_err: cmd2_err.close()
+    return None
 
 
 def parse_redirections(tokens):

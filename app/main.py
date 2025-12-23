@@ -35,6 +35,13 @@ def complete(text, state):
             return last_tab_matches[0] + " "
         return None
 
+    lcp = get_longest_common_prefix(last_tab_matches)
+
+    if len(lcp) > len(text):
+        if state == 0:
+            return lcp
+        return None
+
 
     if state == 0:
         if last_tab_count == 0:

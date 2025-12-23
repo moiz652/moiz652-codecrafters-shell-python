@@ -3,47 +3,69 @@ import os
 import subprocess
 import readline
 
-# --- Constants ---
+# --- Constants & Globals ---
 BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd", "history"]
 history = []
 history_write_count = 0
 
-def handle_history(tokens):
-    count = len(history)
 
+# --- History Management ---
+
+def handle_history(tokens):
+    """
+    Handles the 'history' command logic, including -r (read),
+    -w (write), -a (append), and standard listing.
+    """
+    # 1. Handle Flags
     if len(tokens) > 1:
-        if tokens[1] == "-r":
-            # Check if path exists in tokens to avoid IndexError
+        flag = tokens[1]
+
+        if flag == "-r":
             if len(tokens) < 3:
                 print("history: missing argument for -r")
                 return
-            load_history_from_file(tokens[2])
+            # Load explicitly (noisy error if missing)
+            load_history_from_file(tokens[2], silent=False)
             return
 
-        elif tokens[1] in ['-w', '-a']:
-            append = False if tokens[1] == '-w' else True
+        elif flag in ['-w', '-a']:
+            if len(tokens) < 3:
+                print(f"history: missing argument for {flag}")
+                return
+
+            append = (flag == '-a')
             save_history_to_file(tokens[2], append)
             return
 
-        # If we are here, it wasn't -r, so it must be a number
+    # 2. Determine Count (How many items to show)
+    count = len(history)
+    if len(tokens) > 1:
         try:
             count = int(tokens[1])
         except ValueError:
             print(f"history: {tokens[1]}: number must be an integer")
             return
 
+    # 3. Print Loop
+    # Calculate start index to ensure correct numbering (e.g., 98, 99, 100)
     start_index = max(1, len(history) - count + 1)
 
     for i, command in enumerate(history[-count:], start=start_index):
         print(f"    {i}  {command}")
 
-def load_history_from_file(file_path):
-    """Reads a file and appends its content to the global history list."""
 
+def load_history_from_file(file_path, silent=True):
+    """
+    Reads a file and appends its content to the global history list.
+    Args:
+        silent (bool): If True, suppresses 'no such file' errors (useful for startup).
+    """
     global history_write_count
 
     if not os.path.exists(file_path):
-        print("history: no such file or directory")
+        if not silent:
+            print("history: no such file or directory")
+        return
 
     try:
         with open(file_path, "r") as f:
@@ -52,49 +74,61 @@ def load_history_from_file(file_path):
     except FileNotFoundError:
         pass
 
+    # Sync: Mark all currently loaded commands as "saved"
     history_write_count = len(history)
 
+
 def save_history_to_file(file_path, append=False):
+    """Writes (overwrite) or appends the current history to a file."""
     global history_write_count
     mode = 'a' if append else 'w'
 
     try:
         with open(file_path, mode) as f:
             if append:
+                # Only write new commands since the last save
                 new_commands = history[history_write_count:]
                 for cmd in new_commands:
                     f.write(f"{cmd}\n")
-                history_write_count = len(history)
-
             else:
+                # Write entire history
                 for cmd in history:
                     f.write(f"{cmd}\n")
 
-                history_write_count = len(history)
+            # Update sync counter to current length
+            history_write_count = len(history)
 
     except Exception as e:
         print(f"Error writing history to {file_path}: {e}")
 
+
 def persist_history():
-    """Checks for HISTFILE and appends new history commands to it."""
+    """Checks for HISTFILE environment variable and saves pending history."""
     history_path = os.environ.get("HISTFILE")
     if history_path:
         save_history_to_file(history_path, append=True)
 
-# --- Autocomplete Helpers ---
+
+# --- Autocomplete Logic ---
 
 last_tab_text = ""
 last_tab_matches = []
 last_tab_count = 0
 
+
 def complete(text, state):
+    """
+    Callback function for readline autocomplete.
+    Handles distinct 'tab' press states (first press vs second press).
+    """
     global last_tab_text, last_tab_matches, last_tab_count
 
-    #1. Don't autocomplete arguments (Keep your shell clean)
+    # Prevent autocompleting arguments (keep shell clean)
     line = readline.get_line_buffer()
     if " " in line.lstrip():
         return None
 
+    # Reset cache if text changed
     if text != last_tab_text:
         last_tab_text = text
         last_tab_matches = get_path_executables(text)
@@ -103,42 +137,43 @@ def complete(text, state):
     if not last_tab_matches:
         return None
 
+    # Exact match: append space and return
     if len(last_tab_matches) == 1:
         if state == 0:
             return last_tab_matches[0] + " "
         return None
 
+    # Check for Longest Common Prefix (partial completion)
     lcp = get_longest_common_prefix(last_tab_matches)
-
     if len(lcp) > len(text):
         if state == 0:
             return lcp
         return None
 
-
+    # Multiple matches handling
     if state == 0:
         if last_tab_count == 0:
-            # Press ring bell and preserve the text
+            # First tab: Ring bell
             last_tab_count += 1
             sys.stdout.write("\a")
             sys.stdout.flush()
             return text
         else:
-            # Show the list
+            # Second tab: Show list
             print()
             print("  ".join(last_tab_matches))
 
-            # Reprint prompt and current line so user can keep typing
+            # Critical: Reprint prompt so user input flow isn't broken visually
             sys.stdout.write(f"$ {line}")
             sys.stdout.flush()
 
-            # Return longest common prefix
-            return get_longest_common_prefix(last_tab_matches)
+            return lcp
 
     return None
 
 
 def get_path_executables(text):
+    """Scans PATH and Builtins for executables matching 'text'."""
     matches = []
 
     # 1. Builtins
@@ -148,21 +183,18 @@ def get_path_executables(text):
 
     # 2. Files in PATH
     path_env = os.environ.get("PATH", "")
-    paths = path_env.split(os.pathsep) # This creates a LIST of strings (e.g. ['/bin', '/usr/bin'])
+    paths = path_env.split(os.pathsep)
 
-    for folder in paths: # Iterate over folders in the path folders list
-        if os.path.exists(folder):  # filter out bad folders
+    for folder in paths:
+        if os.path.exists(folder):
             try:
-                # Iterate over filenames in the folder/directory
-                for file in os.listdir(folder):
-                    # Filter the files that start with user input
-                    if file.startswith(text):
-                        full_file_path = os.path.join(folder, file) # Create a full path of the file
-                        # Check if it's a valid executable file
-                        if os.path.isfile(full_file_path) and os.access(full_file_path, os.X_OK):
-                            if file not in matches:
-                                matches.append(file) # add the file to the list
-
+                for filename in os.listdir(folder):
+                    if filename.startswith(text):
+                        full_path = os.path.join(folder, filename)
+                        # Check if executable
+                        if os.path.isfile(full_path) and os.access(full_path, os.X_OK):
+                            if filename not in matches:
+                                matches.append(filename)
             except OSError:
                 continue
 
@@ -170,7 +202,6 @@ def get_path_executables(text):
 
 
 def get_longest_common_prefix(strings):
-    """Helper to find the shared starting characters of a list of strings."""
     if not strings:
         return ""
     prefix = strings[0]
@@ -183,79 +214,19 @@ def get_longest_common_prefix(strings):
 
 
 def setup_readline():
-
     readline.set_completer(complete)
     readline.parse_and_bind("tab: complete")
     readline.set_completer_delims(" \t\n")
 
 
-# --- Main Entry Point ---
-def main():
-    setup_readline()
-
-    history_path = os.environ.get("HISTFILE")
-    if history_path and os.path.exists(history_path):
-        load_history_from_file(history_path)
-
-    while True:
-        #sys.stdout.write("$ ")
-        #sys.stdout.flush()
-
-        try:
-            sys.stdout.flush()
-            cmd = input("$ ")
-            if cmd.strip() != "":
-                history.append(cmd)
-        except EOFError:
-            persist_history()
-            break
-        except KeyboardInterrupt:
-            print()
-            continue
-
-        # 1. Parse Input
-        tokens = parse_input(cmd)
-
-        if "|" in tokens:
-            parse_pipeline(tokens)
-            continue
-
-        if not tokens:
-            continue
-
-        # 2. Handle Redirections
-        # We separate the "plumbing" (opening files) from the "command"
-        command_tokens, output_file, error_file = parse_redirections(tokens)
-
-        # 3. Execution Context
-        orig_stdout = sys.stdout
-        orig_stderr = sys.stderr
-
-        try:
-            if output_file:
-                sys.stdout = output_file
-            if error_file:
-                sys.stderr = error_file
-
-            execute_command(command_tokens)
-
-        finally:
-            # 4. Cleanup
-            sys.stdout = orig_stdout
-            sys.stderr = orig_stderr
-
-            if output_file:
-                output_file.close()
-            if error_file:
-                error_file.close()
-
-
-# --- Parsing Helpers ---
+# --- Parsing Logic ---
 
 def parse_input(cmd):
     """
-        Parses the input string into a list of arguments (tokens),
-        handling single quotes, double quotes, and backslashes.
+    Parses input string into tokens, handling:
+    - Single quotes (literal)
+    - Double quotes (variable/backslash interpretation)
+    - Backslash escapes
     """
     args = []
     buffer = ""
@@ -263,61 +234,49 @@ def parse_input(cmd):
     in_double = False
     backslash = False
 
-    for chr in cmd:
-        # Priority 1: Handle Pending Backlash
+    for char in cmd:
+        # Priority 1: Handle Pending Backslash
         if backslash:
-            backslash = False  # Reset the flag
+            backslash = False
             if in_double:
-                # Inside double quotes, we are PICKY.
-                # Check: Is char on special list?
-                if chr in ['\\', '"']:
-                    buffer += chr
-                    # Special. Remove the \ and keep the char!
-
+                # Inside double quotes, only escape specific chars
+                if char in ['\\', '"', '$', '\n']:
+                    buffer += char
                 else:
-                    buffer += '\\' + chr
-                    # Not special. Keep the \ and the char!
-
+                    buffer += '\\' + char
             else:
-                # Outside quotes, we are NOT picky.
-                # discard the \, keep the char.
-                buffer += chr
-
-            continue # Skip to the next loop
+                # Outside quotes, escape strictly
+                buffer += char
+            continue
 
         # Priority 2: Single Quotes
-        # Check if char single quote and outside double quote?
-        if chr == "'" and not in_double:
+        if char == "'" and not in_double:
             in_single = not in_single
-            continue                    # skip the quote
+            continue
 
-        # if we are in single quotes, we add everything including " and \
         if in_single:
-            buffer += chr
+            buffer += char
             continue
 
         # Priority 3: Double Quotes
-        # if not in single quotes, check double quotes
-        if chr == '"':
+        if char == '"':
             in_double = not in_double
-            continue    # skip adding the quote itself
+            continue
 
         # Priority 4: Detect New Backslash
-        # we are outside both quotes, if we are here
-        # and \ triggers the "wait for next char" mode.
-        if chr == '\\':
+        if char == '\\':
             backslash = True
             continue
 
         # Priority 5: Space Splitting
-        if chr == " " and not in_double:
+        if char == " " and not in_double:
             if buffer:
                 args.append(buffer)
                 buffer = ""
             continue
 
         # Priority 6: Regular Character
-        buffer += chr
+        buffer += char
 
     if buffer:
         args.append(buffer)
@@ -325,8 +284,94 @@ def parse_input(cmd):
     return args
 
 
+def parse_redirections(tokens):
+    """
+    Separates redirection operators (>, 2>, etc.) from the command arguments.
+    """
+    output_file = None
+    error_file = None
+    cleaned_tokens = tokens
+
+    for token in tokens:
+        if token in [">", "1>", ">>", "1>>", "2>", "2>>"]:
+            try:
+                op_index = tokens.index(token)
+                filename = tokens[op_index + 1]
+                cleaned_tokens = tokens[:op_index]
+            except IndexError:
+                break
+
+            # Stdout (Write/Append)
+            if token in [">", "1>", ">>", "1>>"]:
+                mode = 'a' if '>>' in token else 'w'
+                output_file = open(filename, mode)
+                break
+
+            # Stderr (Write/Append)
+            elif token in ["2>", "2>>"]:
+                mode = 'a' if '>>' in token else 'w'
+                error_file = open(filename, mode)
+                break
+
+    return cleaned_tokens, output_file, error_file
+
+
+# --- Execution Logic ---
+
+def run_pipeline_step(tokens, input_fd, output_fd):
+    cmd_clean, cmd_out, cmd_err = parse_redirections(tokens)
+    is_builtin = cmd_clean[0] in BUILTIN_CMDS
+
+    if is_builtin:
+        # Handling builtins in a pipeline requires hijacking sys.stdout
+        saved_stdout = sys.stdout
+        saved_stderr = sys.stderr
+
+        if cmd_out:
+            sys.stdout = cmd_out
+        elif output_fd is not None:
+            # os.dup protects the original fd from being closed by the wrapper
+            sys.stdout = os.fdopen(os.dup(output_fd), "w")
+
+        if cmd_err: sys.stderr = cmd_err
+
+        try:
+            execute_command(cmd_clean)
+        except Exception as e:
+            print(f"Error: {e}")
+        finally:
+            # Restore streams
+            if sys.stdout != saved_stdout and sys.stdout is not cmd_out:
+                sys.stdout.close()
+            sys.stdout = saved_stdout
+            sys.stderr = saved_stderr
+
+            if cmd_out: cmd_out.close()
+            if cmd_err: cmd_err.close()
+    else:
+        # External Command
+        try:
+            p = subprocess.Popen(
+                cmd_clean,
+                stdin=input_fd,
+                stdout=output_fd if cmd_out is None else cmd_out,
+                stderr=cmd_err
+            )
+
+            # Parent must close the redirection files immediately
+            # (Child process 'p' has its own handles now)
+            if cmd_out: cmd_out.close()
+            if cmd_err: cmd_err.close()
+            return p
+        except FileNotFoundError:
+            print(f"{cmd_clean[0]}: command not found")
+            return None
+
+    return None
+
+
 def parse_pipeline(tokens):
-    # split commands
+    # Split tokens by pipe '|'
     commands = []
     current_cmd = []
     for token in tokens:
@@ -337,24 +382,25 @@ def parse_pipeline(tokens):
             current_cmd.append(token)
     commands.append(current_cmd)
 
-    # the loop
+    # Execution Loop
     previous_read_fd = None
     pipeline_processes = []
 
     for i in range(len(commands[:-1])):
         cmd_token = commands[i]
-
         r, w = os.pipe()
+
         proc = run_pipeline_step(cmd_token, previous_read_fd, w)
         if proc: pipeline_processes.append(proc)
 
+        # Parent Cleanup: Close write end, close old read end
         os.close(w)
         if previous_read_fd is not None:
             os.close(previous_read_fd)
 
         previous_read_fd = r
 
-    # the last command
+    # Last Command (Outputs to screen, not pipe)
     last_token = commands[-1]
     last_proc = run_pipeline_step(last_token, previous_read_fd, None)
 
@@ -365,115 +411,26 @@ def parse_pipeline(tokens):
         last_proc.communicate()
 
 
-def run_pipeline_step(tokens, input_fd, output_fd):
-    # Parse redirections (standard logic)
-    cmd_clean, cmd_out, cmd_err = parse_redirections(tokens)
+def type_command(target):
+    if target in BUILTIN_CMDS:
+        print(f"{target} is a shell builtin")
+        return
 
-    # Determine if Builtin
-    is_builtin = cmd_clean[0] in BUILTIN_CMDS
+    path_env = os.environ.get("PATH", "")
+    paths = path_env.split(os.pathsep)
+    extensions = ["", ".exe"]
 
-    # Execution Logic
-    if is_builtin:
-        # If output_fd is provided, we must hijack sys.stdout
+    for directory in paths:
+        for ext in extensions:
+            full_path = os.path.join(directory, target + ext)
+            if os.path.exists(full_path) and os.access(full_path, os.X_OK):
+                print(f"{target} is {full_path}")
+                return
 
-        saved_stdout = sys.stdout
-        saved_stderr = sys.stderr
+    print(f"{target}: not found")
 
-        # Priority: Redirection File > Pipe > Screen
-        if cmd_out:
-            sys.stdout = cmd_out
-        elif output_fd is not None:
-            # We need to wrap the raw integer fd in a file object
-            sys.stdout = os.fdopen(os.dup(output_fd), "w")
-
-        if cmd_err: sys.stderr = cmd_err
-
-        try:
-            execute_command(cmd_clean)
-        except Exception as e:
-            print(f"Error: {e}")
-        finally:
-            # Restore everything
-            if sys.stdout != saved_stdout and sys.stdout is not cmd_out:
-                sys.stdout.close()  # Close the fdopen wrapper
-            sys.stdout = saved_stdout
-            sys.stderr = saved_stderr
-
-            if cmd_out: cmd_out.close()
-            if cmd_err: cmd_err.close()
-
-    else:
-        # External Command logic
-        try:
-            p = subprocess.Popen(
-                cmd_clean,
-                stdin=input_fd,
-                stdout=output_fd if cmd_out is None else cmd_out,
-                stderr=cmd_err
-            )
-
-            if cmd_out: cmd_out.close()
-            if cmd_err: cmd_err.close()
-            # We generally return the process object so we can wait on it later if needed
-            return p
-        except FileNotFoundError:
-            print(f"{cmd_clean[0]}: command not found")
-            return None
-
-    return None
-
-
-def parse_redirections(tokens):
-    """
-    Scans for redirection operators (>, >>, 2>, etc).
-    Returns:
-        - cleaned_tokens: The command list without redirection parts.
-        - output_file: An open file object for stdout (or None).
-        - error_file: An open file object for stderr (or None).
-    """
-    output_file = None
-    error_file = None
-    cleaned_tokens = tokens
-
-    # Scan for operators
-    for token in tokens:
-        if token in [">", "1>", ">>", "1>>", "2>", "2>>"]:
-
-            # The filename is strictly the next token
-            try:
-                op_index = tokens.index(token)
-                filename = tokens[op_index + 1]
-
-                # Remove the operator and filename from the command args
-                cleaned_tokens = tokens[:op_index]
-            except IndexError:
-                break
-
-            # Handle stdout (Write or Append)
-            if token in [">", "1>", ">>", "1>>"]:
-                mode = 'w'
-                if token in [">>", "1>>"]:
-                    mode = 'a'
-                output_file = open(filename, mode)
-                break
-
-                # Handle stderr (Write or Append)
-            elif token in ["2>", "2>>"]:
-                mode = 'w'
-                if token == "2>>":
-                    mode = 'a'
-                error_file = open(filename, mode)
-                break
-
-    return cleaned_tokens, output_file, error_file
-
-
-# --- Execution Helpers ---
 
 def execute_command(tokens):
-    """
-    Executes a clean list of tokens (builtins or external).
-    """
     cmd = tokens[0]
 
     if cmd == 'exit':
@@ -505,30 +462,75 @@ def execute_command(tokens):
                 print(f"cd: {path}: No such file or directory")
 
     else:
+        # Simple external command (no pipeline)
         try:
             subprocess.run(tokens, stdout=sys.stdout, stderr=sys.stderr)
-
         except FileNotFoundError:
             print(f"{cmd}: command not found")
 
 
-def type_command(target):
-    if target in BUILTIN_CMDS:
-        print(f"{target} is a shell builtin")
-        return
+# --- Main Entry Point ---
 
-    path_env = os.environ.get("PATH", "")
-    paths = path_env.split(os.pathsep)
-    extensions = ["", ".exe"]
+def main():
+    setup_readline()
 
-    for directory in paths:
-        for ext in extensions:
-            full_path = os.path.join(directory, target + ext)
-            if os.path.exists(full_path) and os.access(full_path, os.X_OK):
-                print(f"{target} is {full_path}")
-                return
+    # Load History on Startup (Silent mode)
+    history_path = os.environ.get("HISTFILE")
+    if history_path:
+        load_history_from_file(history_path, silent=True)
 
-    print(f"{target}: not found")
+    while True:
+        try:
+            sys.stdout.flush()
+            # Readline handles prompt printing here
+            cmd = input("$ ")
+
+            if cmd.strip():
+                history.append(cmd)
+
+        except EOFError:
+            # Handle CTRL+D
+            persist_history()
+            break
+        except KeyboardInterrupt:
+            # Handle CTRL+C
+            print()
+            continue
+
+        # 1. Parse Input
+        tokens = parse_input(cmd)
+        if not tokens:
+            continue
+
+        # 2. Check for Pipelines
+        if "|" in tokens:
+            parse_pipeline(tokens)
+            continue
+
+        # 3. Handle Redirections (Single command)
+        command_tokens, output_file, error_file = parse_redirections(tokens)
+
+        # 4. Execution Context Setup
+        orig_stdout = sys.stdout
+        orig_stderr = sys.stderr
+
+        try:
+            if output_file:
+                sys.stdout = output_file
+            if error_file:
+                sys.stderr = error_file
+
+            execute_command(command_tokens)
+
+        finally:
+            # Cleanup
+            sys.stdout = orig_stdout
+            sys.stderr = orig_stderr
+
+            if output_file:
+                output_file.close()
+            if error_file:
+                error_file.close()
 
 
 if __name__ == "__main__":

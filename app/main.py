@@ -5,7 +5,7 @@ import readline
 
 # --- Constants ---
 BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd", "history"]
-
+history = []
 
 # --- Autocomplete Helpers ---
 
@@ -55,8 +55,8 @@ def complete(text, state):
             print("  ".join(last_tab_matches))
 
             # Reprint prompt and current line so user can keep typing
-            sys.stdout.write(f"$ {line}")
-            sys.stdout.flush()
+            #sys.stdout.write(f"$ {line}")
+            #sys.stdout.flush()
 
             # Return longest common prefix
             return get_longest_common_prefix(last_tab_matches)
@@ -120,11 +120,13 @@ def main():
     setup_readline()
 
     while True:
-        sys.stdout.write("$ ")
-        sys.stdout.flush()
+        #sys.stdout.write("$ ")
+        #sys.stdout.flush()
 
         try:
-            cmd = input()
+            sys.stdout.flush()
+            cmd = input("$ ")
+            history.append(cmd)
         except EOFError:
             break
         except KeyboardInterrupt:
@@ -408,6 +410,10 @@ def execute_command(tokens):
             type_command(tokens[1])
         else:
             print("type: is missing argument")
+
+    elif cmd == "history":
+        for i, command in enumerate(history, start=1):
+            print(f"    {i}  {command}")
 
     elif cmd == "cd":
         if len(tokens) > 1:

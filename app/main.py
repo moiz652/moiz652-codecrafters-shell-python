@@ -70,7 +70,6 @@ def get_path_executables(text):
     # 2. Files in PATH
     path_env = os.environ.get("PATH", "")
     paths = path_env.split(os.pathsep) # This creates a LIST of strings (e.g. ['/bin', '/usr/bin'])
-    matches = []
 
     for folder in paths: # Iterate over folders in the path folders list
         if os.path.exists(folder):  # filter out bad folders

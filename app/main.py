@@ -257,33 +257,100 @@ def parse_pipeline(tokens):
     # Handle redirection for the Right command
     cmd2_clean, cmd2_out, cmd2_err = parse_redirections(cmd2_tokens)
 
-    # Start Left Command (Producer)
-    try:
-        p1 = subprocess.Popen(cmd1_tokens, stdout=subprocess.PIPE)
-    except FileNotFoundError:
-        print(f"{cmd1_tokens[0]}: command not found")
-        return  # Stop here, don't try to run the second command
+    cmd1_is_builtins = cmd1_tokens[0] in BUILTIN_CMDS
+    cmd2_is_builtins = cmd2_clean[0] in BUILTIN_CMDS
 
-    # Start Right Command (Consumer)
-    try:
-        # Input comes from p1. Output goes to file (if found) or default screen
-        p2 = subprocess.Popen(cmd2_clean, stdin=p1.stdout, stdout=cmd2_out, stderr=cmd2_err)
-    except FileNotFoundError:
-        print(f"{cmd2_clean[0]}: command not found")
-        # Even if p2 fails, p1 is still running! We must close it.
+
+    # --- Case 1: Builtin | External (e.g., echo "hi" | wc) ---
+    if cmd1_is_builtins:
+        # Create the pipe manually
+        read_fd, write_fd = os.pipe()
+
+        # Run the builtin, redirecting sys.stdout to the write-end of the pipe
+        with os.fdopen(write_fd, "w") as w:
+            saved_stdout = sys.stdout
+            sys.stdout = w
+            try:
+              execute_command(cmd1_tokens)
+            finally:
+                sys.stdout = saved_stdout
+
+        # Run Right command
+
+        try:
+            # Input comes from p1. Output goes to file (if found) or default screen
+            p2 = subprocess.Popen(cmd2_clean, stdin=read_fd, stdout=cmd2_out, stderr=cmd2_err)
+            os.close(read_fd)
+            p2.communicate()
+        except FileNotFoundError:
+            print(f"{cmd2_clean[0]}: command not found")
+
+
+        if cmd2_out: cmd2_out.close()
+        if cmd2_err: cmd2_err.close()
+
+
+    # --- Case 2: External | Builtin (e.g., ls | type) ---
+    elif cmd2_is_builtins:
+        # Start left Command(External), capturing its output so it doesn't leak ot screen
+        try:
+            p1 = subprocess.Popen(cmd1_tokens, stdout=subprocess.PIPE )
+        except FileNotFoundError:
+            print(f"{cmd1_tokens[0]}: command not found")
+            return
+
+        # Start right command(Builtin)
+
+        # We pass the redirect files if they exist (e.g. type ls > output.txt)
+        saved_stdout = sys.stdout
+        saved_stderr = sys.stderr
+        if cmd2_out: sys.stdout = cmd2_out
+        if cmd2_err: sys.stderr = cmd2_err
+
+        try:
+            execute_command(cmd2_clean)
+        finally:
+            sys.stdout = saved_stdout
+            sys.stderr = saved_stderr
+            if cmd2_out: cmd2_out.close()
+            if cmd2_err: cmd2_err.close()
+
+        # Cleanup left command
+        # Close the pip to signal p1 that we are done reading
         p1.stdout.close()
-        return
+        p1.wait()
 
-    # Close the parent's copy of the pipe
-    # This is crucial so p2 sees EOF when p1 finishes
-    p1.stdout.close()
+    # --- Case 3: External | External (Existing Logic) ---
 
-    # Wait for finish
-    p2.communicate()
+    else:
+        # Start Left Command (Producer)
+        try:
+            p1 = subprocess.Popen(cmd1_tokens, stdout=subprocess.PIPE)
+        except FileNotFoundError:
+            print(f"{cmd1_tokens[0]}: command not found")
+            return  # Stop here, don't try to run the second command
 
-    # Close the files if parse_redirections opened them
-    if cmd2_out: cmd2_out.close()
-    if cmd2_err: cmd2_err.close()
+        # Start Right Command (Consumer)
+        try:
+            # Input comes from p1. Output goes to file (if found) or default screen
+            p2 = subprocess.Popen(cmd2_clean, stdin=p1.stdout, stdout=cmd2_out, stderr=cmd2_err)
+        except FileNotFoundError:
+            print(f"{cmd2_clean[0]}: command not found")
+            # Even if p2 fails, p1 is still running! We must close it.
+            p1.stdout.close()
+            return
+
+        # Close the parent's copy of the pipe
+        # This is crucial so p2 sees EOF when p1 finishes
+        p1.stdout.close()
+
+        # Wait for finish
+        p2.communicate()
+
+        # Close the files if parse_redirections opened them
+        if cmd2_out: cmd2_out.close()
+        if cmd2_err: cmd2_err.close()
+
 
 def parse_redirections(tokens):
     """

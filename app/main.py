@@ -7,6 +7,23 @@ import readline
 BUILTIN_CMDS = ["type", "echo", "exit", "pwd", "cd", "history"]
 history = []
 
+
+def handle_history(tokens):
+    count = len(history)
+
+    if len(tokens) > 1:
+        try:
+            count = int(tokens[1])
+        except ValueError:
+            print(f"history: {tokens[1]}: number must be an integer")
+            return
+
+    start_index = max(1, len(history) - count + 1)
+
+    for i, command in enumerate(history[-count:], start=start_index):
+        print(f"    {i}  {command}")
+
+
 # --- Autocomplete Helpers ---
 
 last_tab_text = ""
@@ -126,7 +143,8 @@ def main():
         try:
             sys.stdout.flush()
             cmd = input("$ ")
-            history.append(cmd)
+            if cmd.strip() != "":
+                history.append(cmd)
         except EOFError:
             break
         except KeyboardInterrupt:
@@ -412,8 +430,7 @@ def execute_command(tokens):
             print("type: is missing argument")
 
     elif cmd == "history":
-        for i, command in enumerate(history, start=1):
-            print(f"    {i}  {command}")
+        handle_history(tokens)
 
     elif cmd == "cd":
         if len(tokens) > 1:
